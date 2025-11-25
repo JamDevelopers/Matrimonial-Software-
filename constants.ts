@@ -1,6 +1,6 @@
 import { Role } from './types';
 
-export const APP_NAME = "Agrawal Sabha Matrimony";
+export const APP_NAME = "Agrawal Sabha Matrimony Bio-Data Manager" ;
 
 export const MOCK_USERS = [
   { id: '1', username: 'admin', role: Role.ADMIN, password: 'password' },

@@ -1,3 +1,4 @@
+
 import React, { useState, useMemo, useRef } from 'react';
 import { useData } from '../context/DataContext';
 import { Link } from 'react-router-dom';
@@ -10,6 +11,7 @@ export const BioDataList: React.FC = () => {
   const [filterText, setFilterText] = useState('');
   const [filterGender, setFilterGender] = useState<'' | Gender>('');
   const [filterMarital, setFilterMarital] = useState<'' | MaritalStatus>('');
+  const [groupBy, setGroupBy] = useState<string>('');
   
   // Selection & Share State
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -35,18 +37,57 @@ export const BioDataList: React.FC = () => {
     });
   }, [bioDataList, filterText, filterGender, filterMarital]);
 
+  const groupedData = useMemo(() => {
+      if (!groupBy) return { 'All Profiles': filteredData };
+
+      return filteredData.reduce((acc, item) => {
+          let key = '';
+          switch (groupBy) {
+              case 'city':
+                  key = item.currentLocation?.city || 'Unknown City';
+                  break;
+              case 'gotra':
+                  key = item.gotra || 'Unknown Gotra';
+                  break;
+              case 'maritalStatus':
+                  key = item.maritalStatus;
+                  break;
+              case 'annualIncome':
+                  key = item.annualIncome || 'Not Specified';
+                  break;
+              case 'status':
+                  key = item.status;
+                  break;
+              default:
+                  key = 'All';
+          }
+          if (!acc[key]) acc[key] = [];
+          acc[key].push(item);
+          return acc;
+      }, {} as Record<string, BioData[]>);
+  }, [filteredData, groupBy]);
+
   const handleDelete = (id: string) => {
     if (window.confirm('Are you sure you want to delete this profile?')) {
       deleteBioData(id);
     }
   };
 
-  const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
-      if (e.target.checked) {
-          setSelectedIds(new Set(filteredData.map(d => d.id)));
-      } else {
+  const handleBulkDelete = () => {
+      if (window.confirm(`Are you sure you want to DELETE ${selectedIds.size} profiles? This action cannot be undone.`)) {
+          selectedIds.forEach(id => deleteBioData(id));
           setSelectedIds(new Set());
       }
+  };
+
+  const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>, dataSubset: BioData[]) => {
+      const newSet = new Set(selectedIds);
+      if (e.target.checked) {
+          dataSubset.forEach(d => newSet.add(d.id));
+      } else {
+          dataSubset.forEach(d => newSet.delete(d.id));
+      }
+      setSelectedIds(newSet);
   };
 
   const toggleSelection = (id: string) => {
@@ -210,6 +251,80 @@ export const BioDataList: React.FC = () => {
     </div>
   );
 
+  const TableView = ({ data }: { data: BioData[] }) => (
+    <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 text-slate-500 uppercase font-medium border-b border-slate-200">
+                <tr>
+                <th className="px-6 py-4 w-10">
+                    <input 
+                        type="checkbox" 
+                        onChange={(e) => handleSelectAll(e, data)} 
+                        checked={data.length > 0 && data.every(d => selectedIds.has(d.id))}
+                        className="w-4 h-4 text-pink-600 rounded" 
+                    />
+                </th>
+                <th className="px-6 py-4">Name</th>
+                <th className="px-6 py-4">Gotra</th>
+                <th className="px-6 py-4">Age/Height</th>
+                <th className="px-6 py-4">Education</th>
+                <th className="px-6 py-4">Location</th>
+                <th className="px-6 py-4">Status</th>
+                <th className="px-6 py-4 text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+                {data.map(item => (
+                <tr key={item.id} className={`hover:bg-slate-50 transition-colors ${selectedIds.has(item.id) ? 'bg-pink-50/30' : ''}`}>
+                    <td className="px-6 py-4">
+                        <input 
+                            type="checkbox" 
+                            checked={selectedIds.has(item.id)} 
+                            onChange={() => toggleSelection(item.id)}
+                            className="w-4 h-4 text-pink-600 rounded" 
+                        />
+                    </td>
+                    <td className="px-6 py-4 font-medium text-slate-900">
+                        {item.fullName} {item.surname}
+                        {item.status === Status.UPDATED && (
+                            <span className="ml-2 inline-block w-2 h-2 bg-yellow-400 rounded-full" title="Updated recently"></span>
+                        )}
+                    </td>
+                    <td className="px-6 py-4 text-slate-600">{item.gotra}</td>
+                    <td className="px-6 py-4 text-slate-600">
+                        {new Date().getFullYear() - new Date(item.dob).getFullYear()} Yrs / {item.height}
+                    </td>
+                        <td className="px-6 py-4 text-slate-600">{item.educationLevel?.join(', ')}</td>
+                        <td className="px-6 py-4 text-slate-600">{item.currentLocation?.city}</td>
+                    <td className="px-6 py-4">
+                    <span className={`px-2 py-1 text-xs rounded-full ${item.status === Status.ACTIVE ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                        {item.maritalStatus}
+                    </span>
+                    </td>
+                    <td className="px-6 py-4 text-right space-x-4">
+                        <Link to={`/print/${item.id}`} className="text-slate-400 hover:text-blue-600" title="Download PDF">
+                            <i className="fas fa-file-pdf"></i>
+                        </Link>
+                        {canEdit && (
+                        <Link to={`/edit/${item.id}`} className="text-slate-400 hover:text-blue-600" title="Edit">
+                            <i className="fas fa-pencil-alt"></i>
+                        </Link>
+                        )}
+                        {isAdmin && (
+                            <button onClick={() => handleDelete(item.id)} className="text-slate-400 hover:text-red-600" title="Delete">
+                                <i className="fas fa-trash-alt"></i>
+                            </button>
+                        )}
+                    </td>
+                </tr>
+                ))}
+            </tbody>
+            </table>
+        </div>
+    </div>
+  );
+
   return (
     <div className="space-y-6 relative">
       {/* Share Modal */}
@@ -243,9 +358,16 @@ export const BioDataList: React.FC = () => {
         
         <div className="flex gap-2">
             {selectedIds.size > 0 && (
+                <>
                 <Button onClick={() => setIsShareModalOpen(true)} variant="secondary" className="bg-green-50 text-green-700 border-green-200 hover:bg-green-100">
                     <i className="fab fa-whatsapp mr-2"></i> Share ({selectedIds.size})
                 </Button>
+                {isAdmin && (
+                    <Button onClick={handleBulkDelete} variant="secondary" className="bg-red-50 text-red-700 border-red-200 hover:bg-red-100">
+                        <i className="fas fa-trash-alt mr-2"></i> Delete ({selectedIds.size})
+                    </Button>
+                )}
+                </>
             )}
             {canEdit && (
             <>
@@ -261,47 +383,67 @@ export const BioDataList: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col lg:flex-row gap-4 items-center">
-        <div className="relative flex-1 w-full">
-          <i className="fas fa-search absolute left-3 top-3 text-slate-400"></i>
-          <input 
-            type="text" 
-            placeholder="Search Name, Surname, Gotra..." 
-            className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-500 focus:border-transparent"
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-          />
+      <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col gap-4">
+        <div className="flex flex-col lg:flex-row gap-4 items-center">
+            <div className="relative flex-1 w-full">
+            <i className="fas fa-search absolute left-3 top-3 text-slate-400"></i>
+            <input 
+                type="text" 
+                placeholder="Search Name, Surname, Gotra..." 
+                className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-500 focus:border-transparent"
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+            />
+            </div>
+            <select 
+                className="w-full lg:w-40 px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-500"
+                value={filterGender}
+                onChange={(e) => setFilterGender(e.target.value as Gender)}
+            >
+                <option value="">All Genders</option>
+                {Object.values(Gender).map(g => <option key={g} value={g}>{g}</option>)}
+            </select>
+            <select 
+                className="w-full lg:w-40 px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-500"
+                value={filterMarital}
+                onChange={(e) => setFilterMarital(e.target.value as MaritalStatus)}
+            >
+                <option value="">All Marital Status</option>
+                {Object.values(MaritalStatus).map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
         </div>
-        <select 
-          className="w-full lg:w-48 px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-500"
-          value={filterGender}
-          onChange={(e) => setFilterGender(e.target.value as Gender)}
-        >
-          <option value="">All Genders</option>
-          {Object.values(Gender).map(g => <option key={g} value={g}>{g}</option>)}
-        </select>
-        <select 
-          className="w-full lg:w-48 px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-500"
-          value={filterMarital}
-          onChange={(e) => setFilterMarital(e.target.value as MaritalStatus)}
-        >
-          <option value="">All Marital Status</option>
-          {Object.values(MaritalStatus).map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
         
-        <div className="flex border border-slate-200 rounded-lg p-1">
-          <button 
-            onClick={() => setViewMode('list')}
-            className={`px-3 py-1 rounded ${viewMode === 'list' ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-            <i className="fas fa-list"></i>
-          </button>
-          <button 
-            onClick={() => setViewMode('card')}
-            className={`px-3 py-1 rounded ${viewMode === 'card' ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-            <i className="fas fa-th-large"></i>
-          </button>
+        <div className="flex flex-col lg:flex-row gap-4 justify-between items-center border-t border-slate-100 pt-4">
+             <div className="flex items-center gap-2 w-full lg:w-auto">
+                <span className="text-sm font-medium text-slate-500">Group By:</span>
+                <select
+                    className="flex-1 lg:w-48 px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-500 text-sm"
+                    value={groupBy}
+                    onChange={(e) => setGroupBy(e.target.value)}
+                >
+                    <option value="">None</option>
+                    <option value="city">City</option>
+                    <option value="gotra">Gotra</option>
+                    <option value="maritalStatus">Marital Status</option>
+                    <option value="annualIncome">Income Range</option>
+                    <option value="status">Profile Status</option>
+                </select>
+             </div>
+
+            <div className="flex border border-slate-200 rounded-lg p-1">
+                <button 
+                    onClick={() => setViewMode('list')}
+                    className={`px-3 py-1 rounded ${viewMode === 'list' ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
+                >
+                    <i className="fas fa-list"></i>
+                </button>
+                <button 
+                    onClick={() => setViewMode('card')}
+                    className={`px-3 py-1 rounded ${viewMode === 'card' ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:text-slate-600'}`}
+                >
+                    <i className="fas fa-th-large"></i>
+                </button>
+            </div>
         </div>
       </div>
 
@@ -312,69 +454,27 @@ export const BioDataList: React.FC = () => {
               <p>No profiles found matching your filters.</p>
           </div>
       ) : (
-          viewMode === 'card' ? (
-              <CardView data={filteredData} />
-          ) : (
-             <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                    <thead className="bg-slate-50 text-slate-500 uppercase font-medium border-b border-slate-200">
-                        <tr>
-                        <th className="px-6 py-4 w-10">
-                            <input type="checkbox" onChange={handleSelectAll} className="w-4 h-4 text-pink-600 rounded" />
-                        </th>
-                        <th className="px-6 py-4">Name</th>
-                        <th className="px-6 py-4">Gotra</th>
-                        <th className="px-6 py-4">Age/Height</th>
-                        <th className="px-6 py-4">Education</th>
-                        <th className="px-6 py-4">Status</th>
-                        <th className="px-6 py-4 text-right">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                        {filteredData.map(item => (
-                        <tr key={item.id} className={`hover:bg-slate-50 transition-colors ${selectedIds.has(item.id) ? 'bg-pink-50/30' : ''}`}>
-                            <td className="px-6 py-4">
-                                <input 
-                                    type="checkbox" 
-                                    checked={selectedIds.has(item.id)} 
-                                    onChange={() => toggleSelection(item.id)}
-                                    className="w-4 h-4 text-pink-600 rounded" 
-                                />
-                            </td>
-                            <td className="px-6 py-4 font-medium text-slate-900">
-                                {item.fullName} {item.surname}
-                                {item.status === Status.UPDATED && (
-                                    <span className="ml-2 inline-block w-2 h-2 bg-yellow-400 rounded-full" title="Updated recently"></span>
-                                )}
-                            </td>
-                            <td className="px-6 py-4 text-slate-600">{item.gotra}</td>
-                            <td className="px-6 py-4 text-slate-600">
-                                {new Date().getFullYear() - new Date(item.dob).getFullYear()} Yrs / {item.height}
-                            </td>
-                             <td className="px-6 py-4 text-slate-600">{item.educationLevel?.join(', ')}</td>
-                            <td className="px-6 py-4">
-                            <span className={`px-2 py-1 text-xs rounded-full ${item.status === Status.ACTIVE ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                                {item.maritalStatus}
+          <div className="space-y-8">
+              {Object.entries(groupedData).map(([groupTitle, items]) => (
+                  <div key={groupTitle}>
+                      {groupBy && (
+                        <h3 className="text-lg font-bold text-slate-800 mb-3 flex items-center">
+                            <i className="fas fa-layer-group mr-2 text-pink-500"></i>
+                            {groupTitle}
+                            <span className="ml-2 text-xs font-normal text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                                {items.length}
                             </span>
-                            </td>
-                            <td className="px-6 py-4 text-right space-x-4">
-                               <Link to={`/print/${item.id}`} className="text-slate-400 hover:text-blue-600" title="Download PDF">
-                                 <i className="fas fa-file-pdf"></i>
-                               </Link>
-                               {canEdit && (
-                                <Link to={`/edit/${item.id}`} className="text-slate-400 hover:text-blue-600" title="Edit">
-                                  <i className="fas fa-pencil-alt"></i>
-                                </Link>
-                               )}
-                            </td>
-                        </tr>
-                        ))}
-                    </tbody>
-                    </table>
-                </div>
-            </div>
-          )
+                        </h3>
+                      )}
+                      
+                      {viewMode === 'card' ? (
+                          <CardView data={items} />
+                      ) : (
+                          <TableView data={items} />
+                      )}
+                  </div>
+              ))}
+          </div>
       )}
     </div>
   );
